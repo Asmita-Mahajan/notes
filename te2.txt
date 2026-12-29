@@ -1,0 +1,392 @@
+Developed a full- stack platform with REST APIs, scalable workflow, reuseable frontend component
+Crop Connect is a web-based platform that revolutionizes the agricultural supply chain by connecting farmers directly with merchants.
+
+
+Asmita, based on your code and the performance analysis document, I recommend optimizing the existing implementation first, rather than immediately introducing a new DTO, repository projection, or caching mechanism.
+
+Your current API has three main issues:
+
+Three JlrUser database lookups for the same username.
+One additional UserScreenAccess lookup, resulting in four database queries per request.
+Role parsing and exception handling issues that can cause valid requests to fail.
+
+The document reports a 40.76% error rate, 37 ms average latency, and 76 ms p95 latency. However, the code alone cannot establish which exceptions account for that error rate.
+
+Below are the changes I recommend.
+
+1. Changes required by file
+File	Recommended change	Priority
+Controller containing getRole()	Validate username and improve logging	High
+JWTExtractionManager.java	Remove duplicate database queries	Critical
+JWTExtractionManager.java	Make role parsing fault-tolerant	High
+JWTExtractionManager.java	Remove mutable request-specific fields	High
+UserDetailsDto.java	Keep the existing response structure	No immediate change
+JlrUserRepository.java	Reuse existing findById() initially	No immediate change
+UserScreenAccessRepository.java	Keep existing method initially	No immediate change
+Global exception handler	Handle expected failures with appropriate HTTP status codes	Critical
+2. First change: Remove duplicate database queries
+Current problem
+
+Your setUserCiCodesAndRole() method calls:
+
+Optional<JlrUser> optional = jlrUserRepository.findById(userName);
+
+setCiCodesAndRole(userName);
+
+
+Inside setCiCodesAndRole(), you again call:
+
+Optional<JlrUser> optional = jlrUserRepository.findById(userName);
+
+
+And inside userScreenAccess():
+
+Optional<JlrUser> optional = jlrUserRepository.findById(userName);
+
+
+Result: Three JlrUser lookups plus one UserScreenAccess lookup.
+
+Recommended solution
+
+Fetch JlrUser once and pass the entity to the methods that need it.
+
+First, change the signature:
+
+public void setCiCodesAndRole(JlrUser jlrUser)
+
+
+Remove the findById() call from this method.
+
+Then update setUserCiCodesAndRole():
+
+public UserDetailsDto setUserCiCodesAndRole(String userName) {
+
+    JlrUser jlrUser = jlrUserRepository.findById(userName)
+            .orElseThrow(() ->
+                    new InvalidUserException("User not found in NVRS"));
+
+    setCiCodesAndRole(jlrUser);
+
+    UserDetailsDto userDetailsDto = new UserDetailsDto();
+
+    userDetailsDto.setPrimaryCiCode(primaryCiCode);
+    userDetailsDto.setROLES(ROLES);
+    userDetailsDto.setSecondayCiCodes(secondayCiCodes);
+    userDetailsDto.setShortCiCodes(shortCiCodes);
+    userDetailsDto.setUSERID(userName);
+    userDetailsDto.setUserScreenAccess(userScreenAccess(userName));
+
+    return userDetailsDto;
+}
+
+
+Next, remove the redundant JlrUser lookup from userScreenAccess():
+
+boolean userScreenAccess(String userName) {
+
+    UserScreenAccess access =
+            userScreenAccessRepo.findByUsername(userName);
+
+    return access != null && access.isUser_screen_access();
+}
+
+
+Expected improvement:
+
+Before: Four repository lookups.
+After: Two repository lookups.
+No changes to the API response structure.
+
+This is the safest initial optimization.
+
+3. Second change: Fix role parsing
+Current problem
+
+Your code:
+
+try {
+    for (String roleAsString : roleAsList) {
+        afrlRoleEnum = AfrlRoleEnum.valueOf(
+                roleAsString.toUpperCase()
+                        .trim()
+                        .replaceAll(" ", "_")
+                        .replaceAll("&", "")
+        );
+
+        afrlRoleEnumList.add(afrlRoleEnum);
+    }
+} catch (IllegalArgumentException ex) {
+    log.warning("Error retrieving role: " + ex);
+}
+
+
+The try-catch surrounds the entire loop.
+
+Suppose the database contains:
+
+SUPER_ADMIN
+INVALID_ROLE
+NSC_ADMIN
+
+When INVALID_ROLE fails, NSC_ADMIN will never be processed.
+
+Recommended implementation
+protected static List<AfrlRoleEnum> stringToRoleEnumNew(
+        List<String> roleAsList) {
+
+    List<AfrlRoleEnum> roles = new ArrayList<>();
+
+    if (roleAsList == null) {
+        return roles;
+    }
+
+    for (String role : roleAsList) {
+
+        if (role == null || role.isBlank()) {
+            continue;
+        }
+
+        try {
+            String normalizedRole = role
+                    .toUpperCase(Locale.ROOT)
+                    .trim()
+                    .replace(" ", "_")
+                    .replace("&", "");
+
+            roles.add(AfrlRoleEnum.valueOf(normalizedRole));
+
+        } catch (IllegalArgumentException ex) {
+            log.warning("Unknown role encountered");
+        }
+    }
+
+    return roles;
+}
+
+
+Add:
+
+import java.util.Locale;
+
+
+Benefit: One invalid role will not prevent subsequent valid roles from being processed.
+
+Note that if all roles are invalid, the method returns an empty list. You should explicitly decide whether that means access must be denied.
+
+4. Third change: Remove mutable state from JWTExtractionManager
+
+This is an additional recommendation I consider particularly important.
+
+Your class has these fields:
+
+private List<String> shortCiCodes;
+private String primaryCiCode;
+private String[] secondayCiCodes;
+private boolean userScreenAccess = false;
+private List<AfrlRoleEnum> ROLES;
+
+
+Because the class is annotated with @Component, Spring normally creates a singleton bean.
+
+If you eventually inject JWTExtractionManager into the controller, these mutable fields could be shared between concurrent requests.
+
+That introduces the risk of one request overwriting another request's role or CI-code data.
+
+Recommended solution
+
+Keep request-specific information in local variables.
+
+For example:
+
+public UserDetailsDto setUserCiCodesAndRole(String userName) {
+
+    JlrUser jlrUser = jlrUserRepository.findById(userName)
+            .orElseThrow(() ->
+                    new InvalidUserException("User not found in NVRS"));
+
+    List<String> roles = jlrUser.findRoles();
+
+    if (roles == null || roles.isEmpty()) {
+        throw new InvalidUserException("User has no roles");
+    }
+
+    String primaryCiCode = jlrUser.getPrimaryCiCodes();
+
+    if (primaryCiCode == null || primaryCiCode.isEmpty()) {
+        if (primaryCiCodeAllowed(jlrUser)) {
+            primaryCiCode = "";
+        } else {
+            throw new InvalidUserException(
+                    "User has no Primary Ci Code");
+        }
+    }
+
+    List<AfrlRoleEnum> roleEnums =
+            stringToRoleEnumNew(roles);
+
+    String secondaryCodes = jlrUser.getSecondaryCiCodes();
+
+    String[] secondaryCiCodes =
+            secondaryCodes == null
+                    ? null
+                    : secondaryCodes.split(" ");
+
+    List<String> shortCiCodes = new ArrayList<>();
+
+    if (secondaryCiCodes != null) {
+        for (String code : secondaryCiCodes) {
+            shortCiCodes.add(extractShortCiCode(code));
+        }
+    }
+
+    shortCiCodes.add(extractShortCiCode(primaryCiCode));
+
+    UserDetailsDto dto = new UserDetailsDto();
+
+    dto.setUSERID(userName);
+    dto.setPrimaryCiCode(primaryCiCode);
+    dto.setSecondayCiCodes(secondaryCiCodes);
+    dto.setShortCiCodes(shortCiCodes);
+    dto.setROLES(roleEnums);
+    dto.setUserScreenAccess(userScreenAccess(userName));
+
+    return dto;
+}
+
+
+This preserves your existing DTO and most of the current behavior.
+
+After checking whether any other code uses the old getters or setCiCodesAndRole(), you can remove the request-specific fields and obsolete methods.
+
+Important: This example intentionally retains the two-query approach. It is not yet the single-query projection recommended in the document.
+
+5. Fourth change: Improve the controller
+
+Your current controller creates a manager for every request:
+
+JWTExtractionManager jwtExtractionManager =
+        new JWTExtractionManager(
+                jlrUserRepository,
+                userScreenAccessRepo);
+
+
+Once the manager is stateless, inject it using constructor injection.
+
+Updated controller method
+@GetMapping(path = "/getRole")
+@Operation(summary = "GetRole- user")
+@ApiResponses(value = {
+        @ApiResponse(responseCode = "200", description = "getRole"),
+        @ApiResponse(responseCode = "401", description = "Unauthorized")
+})
+public ResponseEntity<?> getRole(
+        HttpServletRequest request,
+        @AuthenticationPrincipal OidcUser user) {
+
+    if (user == null) {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+    }
+
+    HttpSession session = request.getSession(false);
+
+    Instant expiry = session == null
+            ? null
+            : (Instant) session.getAttribute(ACCESS_TOKEN_EXPIRY);
+
+    if (expiry != null && !Instant.now().isBefore(expiry)) {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+    }
+
+    String username = user.getClaimAsString("username");
+
+    if (username == null || username.isBlank()) {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+    }
+
+    UserDetailsDto userDetailsDto =
+            jwtExtractionManager.setUserCiCodesAndRole(username);
+
+    userDetailsDto.setExpiryTime(expiry);
+
+    LOGGER.info("getRole request processed successfully");
+
+    return ResponseEntity.ok(userDetailsDto);
+}
+
+
+Inject the manager into your existing controller using its constructor or Lombok's @RequiredArgsConstructor:
+
+private final JWTExtractionManager jwtExtractionManager;
+
+
+Import HttpSession if needed.
+
+One important security consideration: The existing session expiry check does not establish that the OIDC token is valid in every authentication configuration. Confirm that Spring Security validates the token and session independently. Also verify whether a missing expiry attribute should be accepted.
+
+6. Fifth change: Improve exception handling
+
+Your existing code throws:
+
+throw new InvalidUserException("User not found in NVRS");
+
+
+and:
+
+throw new InvalidUserException("User has no roles");
+
+
+These are different conditions, but they use the same exception.
+
+Depending on your current global exception handler, they may be reported as server errors.
+
+The document recommends separating expected authorization and data-quality failures from unexpected application errors.
+
+I recommend defining explicit handling for:
+
+Condition	Suggested response
+Missing or expired authentication	401
+Authenticated user lacks permission	403
+User not found	404, if permitted by API contract
+Invalid access configuration	422, if appropriate
+Unexpected database/application failure	500
+
+Do not change the HTTP response contract until you verify how the React frontend handles these cases.
+
+7. Should you implement the single-query solution from the document?
+
+Yes, but I recommend doing it in the second phase.
+
+The document proposes combining JlrUser and UserScreenAccess using a projection and a left join.
+
+That would reduce the two remaining lookups to one database query.
+
+However, before implementing it, verify:
+
+The actual JPA field mappings in JlrUser.
+The entity relationship and column mappings in UserScreenAccess.
+Whether multiple screen-access records can exist for one username.
+Whether the proposed projection can return all fields required by UserDetailsDto.
+
+The document's proposed projection also needs to preserve the current primary-CI-code exemption for super admins, NSC admins, and sales operations users.
+
+I would not add caching immediately because stale role or screen-access information can become a security issue.
+
+8. Recommended implementation order
+Phase	Change	Expected benefit
+1	Remove duplicate JlrUser lookups	Four lookups reduced to two
+2	Fix role parsing	Prevent invalid roles from interrupting parsing
+3	Make JWTExtractionManager stateless	Prevent concurrent request state leakage
+4	Inject the manager into the controller	Cleaner Spring-managed implementation
+5	Improve exception handling	Reduce misclassified API errors
+6	Implement a consolidated repository query	Two lookups reduced to one
+7	Add unit, integration, and load tests	Verify correctness and performance
+8	Consider caching	Further optimization if security requirements permit
+My recommendation for your NVRS Registration Service
+
+Start with Phases 1–5 because they address problems visible directly in your existing code without requiring database schema changes.
+
+Before deployment, test users with missing roles, missing primary CI codes, invalid roles, missing screen-access records, and expired authentication.
+
+One key distinction: Reducing database calls should improve efficiency, but it will not necessarily resolve the reported 40.76% error rate. You need the actual HTTP status and exception breakdown to establish the cause.
+
+I have not modified your attached document. These are separate implementation suggestions based on the code you shared.

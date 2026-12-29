@@ -1,0 +1,80 @@
+
+🌱 Core Concepts
+What is MVC?  
+MVC stands for Model-View-Controller. It separates application logic into three layers: 
+Model (data), View (UI), Controller (request handling).
+
+What is Spring MVC?  
+A request-driven web framework built on the Servlet API,
+ using DispatcherServlet as the front controller. It integrates with Spring’s IoC and DI features.
+
+Difference between Spring Boot and Spring MVC  
+Spring Boot simplifies setup with auto-configuration and embedded servers, 
+while Spring MVC is the web framework itself, requiring manual configuration.
+
+🌐 Request Lifecycle
+
+Explain Spring MVC request flow
+Client sends request → DispatcherServlet.
+DispatcherServlet uses HandlerMapping to find the controller.
+Controller executes logic and returns ModelAndView.
+ViewResolver resolves the view.
+Response is rendered back to client.
+
+What is DispatcherServlet?  
+The front controller that routes all HTTP requests to appropriate handlers.
+
+
+##########################################################################3
+is ExceptionHandler a method level or  Handles exceptions at the controller level.?
+
+🌱 `@ExceptionHandler`
+- **Definition** → It is a **method-level annotation** used inside a controller (or inside a `@ControllerAdvice` class).  
+- **Scope** → Handles exceptions **at the controller level** (i.e., within the same controller class where it’s declared).  
+- **Behavior** → When an exception is thrown in that controller, Spring looks for a matching `@ExceptionHandler` method to handle it.  
+
+📄 Example: Method-level in Controller
+@RestController
+@RequestMapping("/users")
+public class UserController {
+
+    @GetMapping("/{id}")
+    public User getUser(@PathVariable Long id) {
+        if (id <= 0) {
+            throw new IllegalArgumentException("Invalid user ID");
+        }
+        return new User(id, "Asmita");
+    }
+
+    // Method-level exception handler
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<String> handleIllegalArgument(IllegalArgumentException ex) {
+        return ResponseEntity.badRequest().body("Error: " + ex.getMessage());
+    }
+}
+
+👉 Here, the `@ExceptionHandler` method only applies to exceptions thrown **inside `UserController`**.
+
+## 🌐 Global Exception Handling with `@ControllerAdvice`
+If you want exception handling across **all controllers**, you use `@ControllerAdvice`. Inside it, you can still use `@ExceptionHandler`, but now it applies globally.
+
+@ControllerAdvice
+public class GlobalExceptionHandler {
+
+    @ExceptionHandler(RuntimeException.class)
+    public ResponseEntity<String> handleRuntime(RuntimeException ex) {
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                             .body("Global error: " + ex.getMessage());
+    }
+}
+
+👉 Here, any `RuntimeException` thrown in **any controller** will be caught.
+
+## 🚀 Key Takeaway
+- **`@ExceptionHandler`** → Method-level, scoped to the controller where it’s declared.  
+- **`@ControllerAdvice` + `@ExceptionHandler`** → Global, applies across all controllers.  
+- Both can return **ResponseEntity** to customize HTTP status codes and error messages.  
+
+---
+
+Would you like me to also prepare a **Spring Boot exception handling comparison table** (method-level vs global) so you can quickly revise the differences for interviews?

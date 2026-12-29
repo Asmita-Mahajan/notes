@@ -1,0 +1,201 @@
+Here’s the extracted text from the DSA Cheatsheet for 2026:
+
+1. COMPLEXITY
+Time Complexity (Big-O)
+O(1) → Constant
+O(log n) → Logarithmic
+O(n) → Linear
+O(n log n) → Linearithmic
+O(n²) → Quadratic
+O(2ⁿ) → Exponential
+O(n!) → Factorial
+Space Complexity → Similar
+
+Lower is better ⭐
+2. DATA STRUCTURES
+Linear
+Array
+Linked List
+Stack (LIFO)
+Queue (FIFO)
+Deque
+String
+Non-Linear
+Tree
+Binary Tree
+BST
+Heap (Min/Max)
+Graph
+Hash Table
+
+3. ALGORITHMS
+Sorting
+Bubble Sort → O(n²) ->Compare adjacent elements: If the current element is greater than the next, swap them.
+Selection Sort → O(n²)
+Insertion Sort → O(n²)
+Merge Sort → O(n log n)
+Quick Sort → O(n log n)
+Heap Sort → O(n log n)
+Counting Sort → O(n + k)
+Radix Sort → O(nk)
+Searching
+Linear Search → O(n)
+Binary Search → O(log n)
+
+4. COMMON PATTERNS
+Two Pointers
+Sliding Window
+Fast & Slow Pointer
+Merge Intervals
+Cyclic Sort
+Top K Elements
+Backtracking
+Divide & Conquer
+Greedy
+Dynamic Programming
+BFS / DFS
+Master patterns, solve anything!
+
+5. ARRAY / STRING
+Traversal
+Insertion / Deletion
+Prefix Sum
+Two Pointers
+Kadane’s Algorithm
+Kadane’s — Max Subarray Sum
+maxi = arr[0]
+curr = arr[0]
+
+for x in arr[1:]:
+    curr = max(x, curr + x)
+    maxi = max(maxi, curr)
+
+return maxi
+
+6. LINKED LIST
+Traversal
+Insertion / Deletion
+Reverse a List
+Detect Cycle (Floyd’s)
+Merge Two Lists
+Floyd’s Cycle Detection
+slow = head
+fast = head
+
+while fast and fast.next:
+    slow = slow.next
+    fast = fast.next.next
+
+    if slow == fast:
+        return True
+
+return False
+
+7. STACK & QUEUE
+Stack (LIFO)
+push()
+pop()
+peek() / top()
+isEmpty()
+Queue (FIFO)
+enqueue()
+dequeue()
+front()
+isEmpty()
+
+8. TREES
+Traversals
+Inorder (LNR)
+Preorder (NLR)
+Postorder (LRN)
+Level Order (BFS)
+Other Topics
+Height / Depth
+Diameter
+Check BST
+LCA (Lowest Common Ancestor)
+
+9. GRAPHS
+Representations
+Adjacency List
+Adjacency Matrix
+Traversals
+BFS
+DFS
+Shortest Path
+Dijkstra (Weighted)
+Bellman Ford
+MST
+Kruskal
+Prim
+Other
+Topological Sort (DAG)
+
+10. HEAP (Min/Max)
+Complete Binary Tree
+Min-Heap → parent ≤ child
+Max-Heap → parent ≥ child
+Operations
+insert() → O(log n)
+extractMin/Max() → O(log n)
+peek() → O(1)
+
+11. HASH TABLE
+Key → Value mapping
+Operations (avg O(1))
+insert(key, val)
+get(key)
+delete(key)
+contains(key)
+Use Cases
+Counting
+Caching
+Frequency Map
+Two Sum
+
+12. DYNAMIC PROGRAMMING
+Steps
+Define State
+Write Recurrence
+Choose Order
+Add Memoization / Tabulation
+Common Problems
+Fibonacci
+Knapsack (0/1)
+LCS
+Coin Change
+Matrix Chain Multiplication
+
+13. IMPORTANT FORMULAS
+Sum of first n numbers
+n(n + 1) / 2
+
+Sum of squares
+n(n + 1)(2n + 1) / 6
+
+nCr
+n! / [r!(n-r)!]
+
+Log rules
+logₐ(xy) = logₐx + logₐy
+
+logₐ(x/y) = logₐx - logₐy
+
+14. BIT MANIPULATION
+AND (&) → Check bit
+OR (|) → Set bit
+XOR (^) → Toggle bit
+~x → Invert bits
+x << 1 → Left Shift
+x >> 1 → Right Shift
+Practice LeetCode Daily! ⭐
+
+15. GOLDEN RULES
+✓ Understand
+✓ Dry Run
+✓ Code
+✓ Test
+✓ Optimize
+✓ Repeat
+
+Keep practicing. Stay focused. Crack interviews. Build dreams. You got this!

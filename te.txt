@@ -1,0 +1,147 @@
+For your use case, I would not create an API that accepts a single 5000 code.
+
+Instead, when derivative upload is processed, generate a report for all blocked uploads (where associatedVins is not empty).
+
+Excel Format
+5000 Code	VIN	Status500001	SAJ123456	IN_PROGRESS
+500001	SAJ987654	SUSPENDED
+500002	SAJ111111	IN_PROGRESS
+500002	SAJ222222	IN_PROGRESS
+
+This gives business users one consolidated report.
+
+DTO
+@Data
+@AllArgsConstructor
+@NoArgsConstructor
+public class AssociatedVinReportRow {
+
+    private String fiveThousandCode;
+    private String vin;
+    private String status;
+}
+
+Service Method
+
+Add:
+
+byte[] downloadAssociatedVinReport();
+
+
+or
+
+byte[] downloadAssociatedVinReport(List<String> fiveThousandCodes);
+
+Repository Query
+List<Registration> findByFiveThousandCodeIn(List<String> fiveThousandCodes);
+
+Apache POI Implementation
+@Override
+public byte[] downloadAssociatedVinReport(List<String> fiveThousandCodes)
+        throws IOException {
+
+    List<Registration> registrations =
+            registrationRepository.findByFiveThousandCodeIn(fiveThousandCodes);
+
+    Workbook workbook = new XSSFWorkbook();
+    Sheet sheet = workbook.createSheet("Associated VIN Report");
+
+    int rowNum = 0;
+
+    Row header = sheet.createRow(rowNum++);
+    header.createCell(0).setCellValue("5000 Code");
+    header.createCell(1).setCellValue("VIN");
+    header.createCell(2).setCellValue("Status");
+
+    for (Registration registration : registrations) {
+
+        RegistrationStatus status = registration.getStatus();
+
+        if (RegistrationStatus.IN_PROGRESS.equals(status)
+                || RegistrationStatus.SUSPENDED.equals(status)) {
+
+            Row row = sheet.createRow(rowNum++);
+
+            row.createCell(0)
+                    .setCellValue(registration.getFiveThousandCode());
+
+            row.createCell(1)
+                    .setCellValue(registration.getVin());
+
+            row.createCell(2)
+                    .setCellValue(status.name());
+        }
+    }
+
+    for (int i = 0; i < 3; i++) {
+        sheet.autoSizeColumn(i);
+    }
+
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    workbook.write(out);
+    workbook.close();
+
+    return out.toByteArray();
+}
+
+API
+@PostMapping("/derivative/associated-vins/report")
+@PreAuthorize("hasAuthority('V_GET_DERIVATIVE_VINS')")
+public ResponseEntity<byte[]> downloadAssociatedVinReport(
+        @RequestBody List<String> fiveThousandCodes)
+        throws IOException {
+
+    byte[] file =
+            derivativeService.downloadAssociatedVinReport(
+                    fiveThousandCodes);
+
+    HttpHeaders headers = new HttpHeaders();
+
+    headers.setContentType(
+            MediaType.parseMediaType(
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
+
+    headers.setContentDispositionFormData(
+            "attachment",
+            "Associated_VIN_Report.xlsx");
+
+    return ResponseEntity.ok()
+            .headers(headers)
+            .body(file);
+}
+
+Better integration with your current upload flow
+
+Since setDerivativeData() already returns:
+
+CreateDerivativeResponse
+
+
+containing:
+
+failedRequests
+operationResults
+
+
+I would enhance CreateDerivativeResponse:
+
+private String reportDownloadUrl;
+
+
+During upload:
+
+if (!result.getAssociatedVins().isEmpty()) {
+    blockedFiveThousandCodes.add(
+            result.getFiveThousandCode());
+}
+
+
+and return:
+
+response.setReportDownloadUrl(
+        "/v1/refdata/derivative/associated-vins/report");
+
+
+The UI can send all blocked fiveThousandCodes from the response and download a single Excel containing every VIN that caused upload blocking.
+
+This fits naturally with your existing associatedVins validation logic in evictCacheForDerivativeUpload() and avoids downloading one file per 5000 code.
